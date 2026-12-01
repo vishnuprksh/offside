@@ -257,7 +257,7 @@ export default function Home() {
       const md = await mRes.json();
       if (!mRes.ok) throw new Error(md.error);
       saveRecentTeamId(teamId);
-      setManager(md.manager);
+      setManager({ ...md.manager, calculated_season_points: md.calculatedSeasonPoints });
 
       // 3. Picks + transfers
       const pkRes = await fetch(`/api/picks?teamId=${encodeURIComponent(teamId)}&gw=${gameweek}`);
@@ -480,7 +480,7 @@ export default function Home() {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <Stat label="Manager" value={`${manager.player_first_name ?? ""} ${manager.player_last_name ?? ""}`.trim() || "—"} />
                 <Stat label="Overall Rank" value={(manager.summary_overall_rank ?? "N/A").toLocaleString?.() ?? manager.summary_overall_rank ?? "N/A"} />
-                <Stat label="Overall Points" value={manager.summary_overall_points ?? "N/A"} />
+                <Stat label="Overall Points" value={manager.calculated_season_points ?? manager.summary_overall_points ?? "N/A"} />
                 <Stat label="Bank" value={`£${((manager.last_deadline_bank ?? 0) / 10).toFixed(1)}m`} />
                 <Stat label="Transfers" value={manager.last_deadline_total_transfers ?? "N/A"} />
                 <Stat label="Squad Value" value={`£${totalValue.toFixed(1)}m`} />
