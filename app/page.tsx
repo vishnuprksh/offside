@@ -375,8 +375,9 @@ export default function Home() {
   const totalValue = teamRows.reduce((s, r) => s + r.price, 0);
   const squadSellValue = squad.reduce((s, p) => s + p.sellPrice, 0);
   const totalGwPoints = teamRows
-    .filter((r) => r.is_starter)
-    .reduce((s, r) => s + r.gameweek_points * r.multiplier, 0);
+    .filter((r) => activeChip === "bboost" || r.is_starter)
+    .reduce((sum, row) => sum + row.gameweek_points * row.multiplier, 0)
+    - Number(entryHistory?.event_transfers_cost ?? 0);
   const totalCost = suggestions.reduce((s, x) => s + x.in.costDiff, 0);
   const totalGain = suggestions.reduce((s, x) => s + x.improvement, 0);
   const finalBank = bank - totalCost;
