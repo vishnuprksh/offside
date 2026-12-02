@@ -105,3 +105,15 @@ if (process.env.OFFSIDE_TEST_DATA) test("current production dataset: all GW11-38
   for (const row of saved) assert.deepEqual(result.rows.find((r) => r.gameweek === row.gameweek), row);
   console.log(`Computed 28 live weeks in ${Date.now() - start}ms`);
 });
+
+test("legacy 11-player saved rows become pending 15-slot placeholders; real 15-player rows are kept", () => {
+  const legacy = { season: "2026/27", gameweek: 14, status: "upcoming", squad: JSON.stringify(Array.from({ length: 11 }, (_, i) => ({ player_id: i }))) };
+  const real = { season: "2026/27", gameweek: 15, status: "upcoming", squad: JSON.stringify(Array.from({ length: 15 }, (_, i) => ({ player_id: i }))) };
+  const { rows } = combineWeeklySelections([legacy, real], [], "2026/27", []);
+  const pending = rows.find((row) => row.gameweek === 14) as any;
+  assert.equal(pending.pending, true);
+  assert.equal(pending.squad.length, 15);
+  assert.equal(pending.squad.filter((p: any) => p.is_starting).length, 11);
+  assert.equal(pending.squad.filter((p: any) => !p.is_starting).length, 4);
+  assert.equal(rows.find((row) => row.gameweek === 15), real);
+});
