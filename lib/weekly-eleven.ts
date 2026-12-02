@@ -111,10 +111,36 @@ export function selectWeeklySquad15(predictions: PredictionRow[], gameweek: numb
   };
 }
 
+// A saved row only counts as real Best 15 data when its squad holds all 15
+// players. Older best11-v1 rows (11 players, no bench) are treated as pending.
+function squadSize(row: Record<string, unknown>): number {
+  try {
+    const squad = typeof row.squad === "string" ? JSON.parse(row.squad) : row.squad;
+    return Array.isArray(squad) ? squad.length : 0;
+  } catch { return 0; }
+}
+
+// Empty 15-slot layout (11 starters + 4 bench) shown until the real saved
+// Best 15 row for that gameweek arrives. It is never persisted and is replaced
+// automatically as soon as a 15-player saved row exists.
+export function pendingBest15Placeholder(gameweek: number, season: string) {
+  const layout: Array<[string, number, boolean]> = [["GKP", 1, true], ["DEF", 4, true], ["MID", 4, true], ["FWD", 2, true], ["GKP", 1, false], ["DEF", 1, false], ["MID", 1, false], ["FWD", 1, false]];
+  let slot = 0;
+  let benchRank = 0;
+  const squad = layout.flatMap(([position, count, starting]) => Array.from({ length: count }, () => {
+    slot += 1;
+    return { player_id: -(gameweek * 100 + slot), player_name: "Pending", position, team_name: "", price: null, pred_points: null, actual_points: null, is_captain: false, is_starting: starting, bench_rank: starting ? null : benchRank++ };
+  }));
+  return { season, gameweek, formation: "TBC", squad_cost: null, predicted_total: null, actual_total: null, average_total: null, vs_average: null, status: "upcoming", source: "pending", pending: true, model_source: "Pending Best 15", squad };
+}
+
 export function combineWeeklySelections(saved: Record<string, unknown>[], predictions: PredictionRow[], season: string, completedWeeks: number[] = []) {
-  const rows = saved.filter((row) => row.season === season);
-  const existing = new Set(rows.map((row) => Number(row.gameweek)));
+  const seasonRows = saved.filter((row) => row.season === season);
   const completed = new Set(completedWeeks);
+  const rows = seasonRows.filter((row) => squadSize(row) === 15 || completed.has(Number(row.gameweek)) || row.status === "past" || row.status === "locked");
+  const stale = seasonRows.filter((row) => !rows.includes(row)).map((row) => Number(row.gameweek));
+  for (const gameweek of stale) rows.push(pendingBest15Placeholder(gameweek, season));
+  const existing = new Set(rows.map((row) => Number(row.gameweek)));
   const missingSaved = [...completed].filter((gw) => !existing.has(gw)).sort((a, b) => a - b);
   const weeks = [...new Set(predictions.flatMap((prediction) => prediction.gw_predictions.map((forecast) => forecast.gw)))].filter((gw) => Number.isInteger(gw) && gw >= 1 && gw <= 38 && !existing.has(gw) && !completed.has(gw)).sort((a, b) => a - b);
   const unavailable: number[] = [];
