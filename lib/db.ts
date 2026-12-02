@@ -266,6 +266,31 @@ export async function fetchBestEleven(): Promise<Record<string, unknown>[]> {
   return rows as Record<string, unknown>[];
 }
 
+export async function fetchBestElevenPage(filters: {
+  limit: number;
+  offset: number;
+}): Promise<Record<string, unknown>[]> {
+  const { rows } = await getPool().query(
+    `SELECT * FROM fpl.best_eleven
+     ORDER BY season DESC, gameweek DESC NULLS LAST
+     LIMIT $1 OFFSET $2`,
+    [filters.limit, filters.offset]
+  );
+  return rows;
+}
+
+export async function fetchOracleBestElevenPage(filters: {
+  limit: number;
+  offset: number;
+}): Promise<Record<string, unknown>[]> {
+  const { rows } = await getPool().query(
+    `SELECT * FROM fpl.oracle_best_eleven
+     LIMIT $1 OFFSET $2`,
+    [filters.limit, filters.offset]
+  );
+  return rows;
+}
+
 export async function fetchResiduals(): Promise<ResidualRow[]> {
   const [historyResult, predictions, selectionRows] = await Promise.all([
     getPool().query(`

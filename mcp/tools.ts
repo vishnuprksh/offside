@@ -13,7 +13,7 @@ Call `createOffsideMcpServer()` to create an MCP server with the shared Offside 
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { fetchPlayers, fetchPlayerMatchDetails, fetchPredictions, fetchFixtureDifficultyDetails, fetchFeatureImportance, fetchTrainingData } from "../lib/db";
+import { fetchPlayers, fetchPlayerMatchDetails, fetchPredictions, fetchFixtureDifficultyDetails, fetchFeatureImportance, fetchTrainingData, fetchBestElevenPage, fetchOracleBestElevenPage } from "../lib/db";
 import { buildTeamRows, chooseGameweek, fetchFplJson } from "../lib/fpl";
 
 const mcpWebsiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
@@ -257,6 +257,50 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         content: [{
           type: "text",
           text: JSON.stringify({ playerId, playedMatches: last4, scheduledFixtures: next4 }),
+        }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "get_best_eleven",
+    {
+      title: "Fetch saved best eleven selections",
+      description: "Fetch rows from the fpl.best_eleven table of saved weekly best-eleven selections. Rows are returned with their raw columns unchanged, ordered by season descending and then gameweek descending. limit is 1–500 (default 100); offset is a non-negative row offset (default 0) for pagination.",
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+      inputSchema: {
+        limit: z.number().int().min(1).max(500).default(100).describe("Rows per page, from 1 to 500; defaults to 100."),
+        offset: z.number().int().min(0).default(0).describe("Non-negative number of rows to skip; defaults to 0."),
+      },
+    },
+    async ({ limit, offset }) => {
+      const rows = await fetchBestElevenPage({ limit, offset });
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ table: "fpl.best_eleven", limit, offset, returned: rows.length, rows }),
+        }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "get_oracle_best_eleven",
+    {
+      title: "Fetch oracle best eleven selections",
+      description: "Fetch rows from the fpl.oracle_best_eleven table. Rows are returned with their raw columns unchanged. limit is 1–500 (default 100); offset is a non-negative row offset (default 0) for pagination.",
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+      inputSchema: {
+        limit: z.number().int().min(1).max(500).default(100).describe("Rows per page, from 1 to 500; defaults to 100."),
+        offset: z.number().int().min(0).default(0).describe("Non-negative number of rows to skip; defaults to 0."),
+      },
+    },
+    async ({ limit, offset }) => {
+      const rows = await fetchOracleBestElevenPage({ limit, offset });
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ table: "fpl.oracle_best_eleven", limit, offset, returned: rows.length, rows }),
         }],
       };
     }

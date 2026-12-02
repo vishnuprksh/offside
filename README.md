@@ -26,6 +26,8 @@ Offside provides a read-only MCP server over stdio. It reuses the existing FPL A
 - `get_player_fixtures`: requires positive integer `playerId`. Returns that player's played match history and remaining scheduled fixtures for the latest season, including opponent/team details, stats where available, and fixture probabilities.
 - `get_fixture_difficulty`: optional positive-integer `teamId` and `gameweek` filters; both apply together when supplied. Returns latest-season matchups, kickoff, win probabilities, clean sheet probabilities, expected goals, scores, and finished status.
 - `get_training_data`: optional `playerId`, `gameweek`, `season` (for example `2026/27`), and `isFuture` filters; filters combine with AND. Returns training features and outcome data from `fpl.training_data` in pages of 100 by default (maximum 500), with non-negative `offset` for pagination. Includes historical/future player-gameweek rows, rolling/all-time averages, expected goals, position flags, and team/kickoff metadata.
+- `get_best_eleven`: optional `limit` (1–500, default 100) and non-negative `offset` for pagination. Returns raw rows from `fpl.best_eleven` (saved weekly best-eleven selections), ordered by season and gameweek descending.
+- `get_oracle_best_eleven`: optional `limit` (1–500, default 100) and non-negative `offset` for pagination. Returns raw rows from `fpl.oracle_best_eleven`.
 
 For local development, run `npm run mcp` and configure the client to launch it from the repository root. The local process needs `DATABASE_URL` for database-backed tools.
 
