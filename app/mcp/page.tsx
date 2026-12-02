@@ -52,6 +52,16 @@ const tools = [
     source: "Offside PostgreSQL database",
   },
   {
+    name: "get_best_eleven",
+    detail: "Fetch a paginated subset of the saved weekly best-eleven selections in fpl.best_eleven, ordered by season and gameweek (newest first). Page size defaults to 100 and is capped at 500; use offset to paginate.",
+    source: "Offside PostgreSQL database",
+  },
+  {
+    name: "get_oracle_best_eleven",
+    detail: "Fetch a paginated subset of the fpl.oracle_best_eleven table with its raw columns. Page size defaults to 100 and is capped at 500; use offset to paginate.",
+    source: "Offside PostgreSQL database",
+  },
+  {
     name: "get_player_fixtures",
     detail: "Review played match history and remaining scheduled fixtures for a positive FPL player ID, including opponent/team details, actual stats where available, win probability, expected goals, scores, and completion status.",
     source: "Offside PostgreSQL database",
