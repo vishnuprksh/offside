@@ -36,6 +36,9 @@ export default function SiteHeader() {
         <Link href="/dream15" title="Offside11" className="rounded-md px-3 py-1.5 text-sm hover:bg-white/5 hover:text-[var(--accent)]">
           Offside11
         </Link>
+        <Link href="/benchmark" title="Benchmark" className="rounded-md px-3 py-1.5 text-sm hover:bg-white/5 hover:text-[var(--accent)]">
+          Benchmark
+        </Link>
         <Link href="/about" title="About" className="rounded-md px-3 py-1.5 text-sm hover:bg-white/5 hover:text-[var(--accent)]">
           About
         </Link>
