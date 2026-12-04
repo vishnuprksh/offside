@@ -162,8 +162,11 @@ export async function fetchPlayerMatchDetails(playerId: number): Promise<{
              NULL::integer AS assists, NULL::integer AS bonus, NULL::integer AS clean_sheets,
              NULL::double precision AS ict_index, NULL::double precision AS expected_goals,
              NULL::double precision AS expected_assists
-      FROM fpl.fixture_difficulties fd, team t, seasons s
-      WHERE fd.season = s.season AND fd.finished = false AND (fd.team_h = t.team_id OR fd.team_a = t.team_id)
+  FROM fpl.fixture_difficulties fd, team t, seasons s
+  WHERE fd.season = s.season
+    AND fd.finished = false
+    AND (fd.kickoff_time IS NULL OR fd.kickoff_time > now())
+    AND (fd.team_h = t.team_id OR fd.team_a = t.team_id)
     )
     SELECT 'last' AS kind, l.* FROM last4 l
     UNION ALL
