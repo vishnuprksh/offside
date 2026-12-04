@@ -12,6 +12,7 @@ Show official gameweek net transfers alongside player performance and prediction
 |---|------------|---------|-----------|-----------|
 | 1 | 2026-10-09 | Added unofficial injury status and type to the player table. | Make scraped player availability information visible in the market view. | User request |
 | 2 | 2026-10-09 | Added sortable gameweek net transfers column. | Make official FPL transfer momentum visible in the player market. | User request |
+| 3 | 2026-12-04 | Replaced win chance with predicted points on upcoming fixtures in the player history popup. | Show the model's future scores for each player instead of team win probability. | User request |
 
 ## Results/Takeaways
 The existing /api/data response supplies net event transfers without another data request.
@@ -43,12 +44,23 @@ function formatMatchDate(value: string | null) {
   return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function FixtureCards({ rows, upcoming, teamName }: { rows: MatchRow[]; upcoming?: boolean; teamName: string }) {
+function FixtureCards({
+  rows,
+  upcoming,
+  teamName,
+  forecastByGw,
+}: {
+  rows: MatchRow[];
+  upcoming?: boolean;
+  teamName: string;
+  forecastByGw?: Map<number, number | null>;
+}) {
   if (!rows.length) return <p className="text-sm text-[var(--muted)] py-6 text-center">No {upcoming ? "upcoming" : "historic"} matches found.</p>;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {rows.map((match) => {
         const opponent = match.opponent_name ?? `Team ${match.opponent_team ?? "—"}`;
+        const predictedPoints = match.gameweek == null ? null : forecastByGw?.get(match.gameweek) ?? null;
 
         return (
           <article key={match.fixture_id} className="rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-4">
@@ -60,9 +72,9 @@ function FixtureCards({ rows, upcoming, teamName }: { rows: MatchRow[]; upcoming
               </div>
               <div className="text-right">
                 <p className={`text-2xl font-extrabold ${upcoming ? "text-[var(--accent)]" : ""}`}>
-                  {upcoming ? (match.prob_win == null ? "—" : `${Math.round(match.prob_win * 100)}%`) : match.total_points ?? 0}
+                  {upcoming ? (predictedPoints == null ? "—" : predictedPoints.toFixed(2)) : match.total_points ?? 0}
                 </p>
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">{upcoming ? "Win chance" : "Points"}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">{upcoming ? "Predicted points" : "Points"}</p>
               </div>
             </div>
           </article>
@@ -83,9 +95,13 @@ function PosBadge({ pos }: { pos: string }) {
   return <span className={`badge ${POS_COLORS[pos] ?? "bg-slate-500/20 text-slate-300"}`}>{pos}</span>;
 }
 
-function PlayerHistoryModal({ player, onClose }: { player: PlayerRow; onClose: () => void }) {
+function PlayerHistoryModal({ player, prediction, onClose }: { player: PlayerRow; prediction?: PredictionRow; onClose: () => void }) {
   const [history, setHistory] = useState<PlayerHistory | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const forecastByGw = useMemo(
+    () => new Map<number, number | null>((prediction?.gw_predictions ?? []).map((forecast) => [forecast.gw, forecast.pred_points])),
+    [prediction]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -121,7 +137,7 @@ function PlayerHistoryModal({ player, onClose }: { player: PlayerRow; onClose: (
         {!history && !loadError && <p className="py-10 text-center text-sm text-[var(--muted)]">Loading historic data…</p>}
         {history && <div className="grid gap-5 lg:grid-cols-2">
           <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold">Last 4 matches</h3><span className="text-xs text-[var(--muted)]">points scored</span></div><FixtureCards rows={history.last4} teamName={player.team_name} /></section>
-          <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold">Next 4 fixtures</h3><span className="text-xs text-[var(--muted)]">win chance</span></div><FixtureCards rows={history.next4} upcoming teamName={player.team_name} /></section>
+          <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold">Next 4 fixtures</h3><span className="text-xs text-[var(--muted)]">predicted points</span></div><FixtureCards rows={history.next4} upcoming teamName={player.team_name} forecastByGw={forecastByGw} /></section>
         </div>}
       </section>
     </div>
@@ -307,7 +323,13 @@ export default function PlayersPage() {
         </section>
       )}
 
-      {historyPlayer && <PlayerHistoryModal player={historyPlayer} onClose={() => setHistoryPlayer(null)} />}
+      {historyPlayer && (
+        <PlayerHistoryModal
+          player={historyPlayer}
+          prediction={predictionById.get(historyPlayer.player_id)}
+          onClose={() => setHistoryPlayer(null)}
+        />
+      )}
 
       <footer className="text-center text-xs text-[var(--muted)] py-6">
         Data: official FPL API + fpl schema (players, predictions, teams)
