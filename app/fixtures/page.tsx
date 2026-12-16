@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type FixtureRow = {
   fixture_id: number;
@@ -111,6 +111,7 @@ export default function FixturesPage() {
   const [fixtures, setFixtures] = useState<FixtureRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gw, setGw] = useState<string>("");
+  const initializedGameweek = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +121,25 @@ export default function FixturesPage() {
         if (!res.ok) throw new Error(`API ${res.status}`);
         return res.json();
       })
-      .then((json) => { if (!cancelled) setFixtures(json.fixtures ?? []); })
+      .then((json) => {
+        if (cancelled) return;
+        const rows: FixtureRow[] = json.fixtures ?? [];
+        setFixtures(rows);
+        setError(null);
+
+        if (!initializedGameweek.current && !gw) {
+          initializedGameweek.current = true;
+          const now = Date.now();
+          const upcomingEvents = rows
+            .filter((fixture) => !fixture.finished && fixture.event != null && fixture.kickoff_time && new Date(fixture.kickoff_time).getTime() >= now)
+            .map((fixture) => Number(fixture.event));
+          const unfinishedEvents = rows
+            .filter((fixture) => !fixture.finished && fixture.event != null)
+            .map((fixture) => Number(fixture.event));
+          const defaultEvent = Math.min(...(upcomingEvents.length ? upcomingEvents : unfinishedEvents));
+          if (Number.isFinite(defaultEvent)) setGw(String(defaultEvent));
+        }
+      })
       .catch((e) => { if (!cancelled) setError(e.message ?? "Failed to load"); });
     return () => { cancelled = true; };
   }, [gw]);
