@@ -105,6 +105,11 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
       if (minProbGt5 != null && gameweek == null) {
         throw new Error("gameweek is required when filtering by minProbGt5.");
       }
+      // gw_predictions no longer carries prob_gt_5 (the sync stopped writing it), so this filter can
+      // never match. Saying so beats returning an empty ranking that reads as "no player qualifies".
+      if (minProbGt5 != null) {
+        throw new Error("minProbGt5 is unavailable: gw_predictions no longer carries prob_gt_5, so no probability of scoring more than 5 points is stored. Rank by predictedPoints instead, or derive the probability from pred_points.");
+      }
       const [players, predictions] = await Promise.all([fetchPlayers(), fetchPredictions()]);
       const predictionById = new Map(predictions.map((prediction) => [prediction.player_id, prediction]));
       const normalizedQuery = query?.toLocaleLowerCase();
