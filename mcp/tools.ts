@@ -90,11 +90,11 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
     "search_player_market",
     {
       title: "Search and rank player market",
-      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) switches ranking from average predicted points to that game's forecast; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
+      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) ranks by that game's forecast, and when it is omitted the ranking uses the next upcoming gameweek's forecast; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
       annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
       inputSchema: {
         query: z.string().trim().max(100).optional().describe("Case-insensitive substring to match against player and team names."),
-        gameweek: positiveId.optional().describe("Gameweek to rank by; when omitted, rank by average predicted points."),
+        gameweek: positiveId.optional().describe("Gameweek to rank by; when omitted, rank by the next upcoming gameweek's forecast."),
         position: z.enum(["GKP", "DEF", "MID", "FWD"]).optional().describe("Filter by FPL position."),
         maxPrice: z.number().positive().optional().describe("Maximum FPL player price."),
         minProbGt5: z.number().min(0).max(1).optional().describe("Minimum predicted probability (0–1) of scoring more than 5 points; requires gameweek."),
@@ -119,7 +119,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
             player,
             prediction,
             forecast,
-            predictedPoints: gameweek == null ? prediction?.avg_pred_points ?? null : forecast?.pred_points ?? null,
+            predictedPoints: gameweek == null ? prediction?.next_gw_points ?? null : forecast?.pred_points ?? null,
             probabilityGt5: forecast?.prob_gt_5 ?? null,
           };
         })
@@ -127,7 +127,12 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         .filter((candidate) => minProbGt5 == null || (candidate.probabilityGt5 != null && candidate.probabilityGt5 >= minProbGt5))
         .sort((a, b) => (b.predictedPoints ?? -1) - (a.predictedPoints ?? -1))
         .slice(0, limit);
-      return { content: [{ type: "text", text: JSON.stringify({ gameweek: gameweek ?? null, ranking: gameweek == null ? "average_predicted_points" : "gameweek_predicted_points", candidates: results }) }] };
+      // avg_pred_points left fpl.predictions on 2026-12-18. Without a gameweek the ranking uses the next
+      // upcoming gameweek's forecast, which is a stored number, not an average computed here.
+      const note = gameweek == null
+        ? "predictedPoints is the next upcoming gameweek's forecast (the average over the first three gameweeks was removed from the database on 2026-12-18). gwPredictions on each candidate carries every upcoming gameweek, so any average can be derived from it."
+        : undefined;
+      return { content: [{ type: "text", text: JSON.stringify({ gameweek: gameweek ?? null, ranking: gameweek == null ? "next_gameweek_predicted_points" : "gameweek_predicted_points", ...(note ? { note } : {}), candidates: results }) }] };
     }
   );
 

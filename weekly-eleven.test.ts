@@ -7,7 +7,7 @@ import type { PredictionRow } from "./lib/db";
 let id = 1;
 function candidate(position: string, points = 5, club?: string): PredictionRow {
   const player_id = id++;
-  return { player_id, player_name: `Player ${player_id}`, position, price: 5, team_name: club ?? `Club ${player_id}`, gw_predictions: [{ gw: 11, pred_points: points, prob_gt_5: null }], avg_pred_points: 999, avg_prob_gt_6: null, unofficial_injury_status: null, unofficial_injury_type: null };
+  return { player_id, player_name: `Player ${player_id}`, position, price: 5, team_name: club ?? `Club ${player_id}`, gw_predictions: [{ gw: 11, pred_points: points, prob_gt_5: null }], next_gw: 11, next_gw_points: points, unofficial_injury_status: null, unofficial_injury_type: null };
 }
 function pool() { return [...Array.from({ length: 3 }, () => candidate("GKP")), ...Array.from({ length: 8 }, () => candidate("DEF")), ...Array.from({ length: 9 }, () => candidate("MID")), ...Array.from({ length: 5 }, () => candidate("FWD"))]; }
 

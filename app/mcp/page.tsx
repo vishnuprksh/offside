@@ -23,7 +23,7 @@ const tools = [
   },
   {
     name: "search_player_market",
-    detail: "Search available or doubtful players by name, position, or maximum price, then rank by average or gameweek predicted points. Optionally filter by the minimum probability of scoring more than 5 points (requires a gameweek).",
+    detail: "Search available or doubtful players by name, position, or maximum price, then rank by a chosen gameweek's forecast or the next upcoming one. Optionally filter by the minimum probability of scoring more than 5 points (requires a gameweek).",
     source: "Offside PostgreSQL database",
   },
   {
