@@ -63,8 +63,8 @@ export type PredictionRow = {
   price: number;
   team_name: string;
   gw_predictions: GwPrediction[];
-  avg_prob_gt_6: number | null;
-  avg_pred_points: number;
+  next_gw: number | null;
+  next_gw_points: number | null;
   unofficial_injury_status: string | null;
   unofficial_injury_type: string | null;
 };
@@ -346,26 +346,33 @@ export async function fetchResiduals(): Promise<ResidualRow[]> {
 
 export async function fetchPredictions(): Promise<PredictionRow[]> {
   const { rows } = await getPool().query(
-    "SELECT player_id, player_name, position, price, team_name, gw_predictions, avg_pred_points, unofficial_injury_status, unofficial_injury_type FROM fpl.predictions"
+    "SELECT player_id, player_name, position, price, team_name, gw_predictions, unofficial_injury_status, unofficial_injury_type FROM fpl.predictions"
   );
-  return rows.map((r) => ({
-    player_id: Number(r.player_id),
-    player_name: r.player_name,
-    position: r.position,
-    price: Number(r.price),
-    team_name: r.team_name,
-    gw_predictions: (typeof r.gw_predictions === "string" ? JSON.parse(r.gw_predictions) : r.gw_predictions).map(
+  // fpl.predictions dropped avg_pred_points on 2026-12-18 (main_03 sync, 9 columns): every upcoming
+  // gameweek is in gw_predictions, so the next gameweek's forecast is read from there rather than
+  // averaged server-side. Nothing is invented when a player has no upcoming fixture.
+  return rows.map((r) => {
+    const gw_predictions: GwPrediction[] = (typeof r.gw_predictions === "string" ? JSON.parse(r.gw_predictions) : r.gw_predictions).map(
       (forecast: { gw: number; prob_gt_5?: unknown; pred_points?: unknown }) => ({
         gw: Number(forecast.gw),
         prob_gt_5: typeof forecast.prob_gt_5 === "number" && Number.isFinite(forecast.prob_gt_5) ? forecast.prob_gt_5 : null,
         pred_points: typeof forecast.pred_points === "number" && Number.isFinite(forecast.pred_points) ? forecast.pred_points : null,
       })
-    ),
-    avg_prob_gt_6: r.avg_prob_gt_6 == null ? null : Number(r.avg_prob_gt_6),
-    avg_pred_points: Number(r.avg_pred_points),
-    unofficial_injury_status: r.unofficial_injury_status == null ? null : String(r.unofficial_injury_status),
-    unofficial_injury_type: r.unofficial_injury_type == null ? null : String(r.unofficial_injury_type),
-  }));
+    );
+    const next = gw_predictions.length ? [...gw_predictions].sort((a, b) => a.gw - b.gw)[0] : null;
+    return {
+      player_id: Number(r.player_id),
+      player_name: r.player_name,
+      position: r.position,
+      price: Number(r.price),
+      team_name: r.team_name,
+      gw_predictions,
+      next_gw: next ? next.gw : null,
+      next_gw_points: next ? next.pred_points : null,
+      unofficial_injury_status: r.unofficial_injury_status == null ? null : String(r.unofficial_injury_status),
+      unofficial_injury_type: r.unofficial_injury_type == null ? null : String(r.unofficial_injury_type),
+    };
+  });
 }
 
 export async function fetchPlayers(): Promise<PlayerRow[]> {

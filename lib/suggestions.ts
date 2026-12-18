@@ -78,7 +78,7 @@ export function buildSquadWithPred(
       pos: r.position,
       nowPrice: r.price,
       sellPrice: sellPrices[r.player_name] ?? r.price,
-      pred: pred ? pred.avg_pred_points : null,
+      pred: pred ? pred.next_gw_points : null,
       starter: r.is_starter,
       club: r.club,
     };
@@ -122,11 +122,14 @@ function findReplacements(
     if ((tempCount[targetClub] ?? 0) >= 3) continue;
     const costDiff = s.price - outPrice;
     if (costDiff > budgetAvailable) continue;
+    // No upcoming gameweek forecast means no next-GW points to compare: the player is not a candidate
+    // rather than a candidate scored as zero (avg_pred_points was removed from the database 2026-12-18).
+    if (pred.next_gw_points == null) continue;
     candidates.push({
       player_id: s.player_id,
       name: s.web_name,
       price: s.price,
-      pred: pred.avg_pred_points,
+      pred: pred.next_gw_points,
       club: targetClub,
       form: s.form,
       ppg: s.points_per_game,
@@ -251,7 +254,7 @@ function dreamPlayers(players: PlayerRow[], predictions: PredictionRow[]): Squad
       pos: player.position,
       nowPrice: player.price,
       sellPrice: player.price,
-      pred: prediction.avg_pred_points,
+      pred: prediction.next_gw_points,
       starter: false,
       club: player.team_name,
     };
@@ -613,11 +616,12 @@ export function listTransferOptions(
     if ((tempCount[targetClub] ?? 0) >= 3) continue;
     const costDiff = s.price - out.sellPrice;
     if (costDiff > budgetAvailable) continue;
+    if (pred.next_gw_points == null) continue;   // no upcoming forecast: not a candidate, not a zero
     candidates.push({
       player_id: s.player_id,
       name: s.web_name,
       price: s.price,
-      pred: pred.avg_pred_points,
+      pred: pred.next_gw_points,
       club: targetClub,
       form: s.form,
       ppg: s.points_per_game,

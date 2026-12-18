@@ -18,7 +18,7 @@ Show official gameweek net transfers alongside player performance and prediction
 The existing /api/data response supplies net event transfers without another data request.
 */
 
-type SortKey = "web_name" | "total_points" | "form" | "price" | "net_transfers_event" | "avg_pred_points";
+type SortKey = "web_name" | "total_points" | "form" | "price" | "net_transfers_event" | "next_gw_points";
 
 type MatchRow = {
   fixture_id: number;
@@ -184,10 +184,10 @@ export default function PlayersPage() {
         return matchesPosition && matchesQuery;
       })
       .sort((a, b) => {
-        const aPrediction = predictionById.get(a.player_id)?.avg_pred_points ?? -1;
-        const bPrediction = predictionById.get(b.player_id)?.avg_pred_points ?? -1;
-        const aValue = sortKey === "avg_pred_points" ? aPrediction : a[sortKey];
-        const bValue = sortKey === "avg_pred_points" ? bPrediction : b[sortKey];
+        const aPrediction = predictionById.get(a.player_id)?.next_gw_points ?? -1;
+        const bPrediction = predictionById.get(b.player_id)?.next_gw_points ?? -1;
+        const aValue = sortKey === "next_gw_points" ? aPrediction : a[sortKey];
+        const bValue = sortKey === "next_gw_points" ? bPrediction : b[sortKey];
         const comparison = typeof aValue === "string" && typeof bValue === "string"
           ? aValue.localeCompare(bValue)
           : Number(aValue) - Number(bValue);
@@ -259,7 +259,7 @@ export default function PlayersPage() {
                   <th><button onClick={() => changeSort("form")} className="hover:text-[var(--accent)]">Form</button></th>
                   <th>PPG</th><th>Own %</th>
                   <th><button onClick={() => changeSort("net_transfers_event")} className="hover:text-[var(--accent)]">Net transfers (GW)</button></th>
-                  <th><button onClick={() => changeSort("avg_pred_points")} className="hover:text-[var(--accent)]">Prediction</button></th>
+                  <th><button onClick={() => changeSort("next_gw_points")} className="hover:text-[var(--accent)]">Next GW</button></th>
                 </tr>
               </thead>
               <tbody>
@@ -313,7 +313,7 @@ export default function PlayersPage() {
                       <td className={player.net_transfers_event == null ? "text-[var(--muted)]" : player.net_transfers_event > 0 ? "text-emerald-400" : player.net_transfers_event < 0 ? "text-rose-400" : "text-[var(--muted)]"}>
                         {player.net_transfers_event == null ? "—" : player.net_transfers_event.toLocaleString()}
                       </td>
-                      <td className="font-semibold text-[var(--accent)]">{prediction ? prediction.avg_pred_points.toFixed(3) : "N/A"}</td>
+                      <td className="font-semibold text-[var(--accent)]">{prediction?.next_gw_points != null ? prediction.next_gw_points.toFixed(2) : "N/A"}</td>
                     </tr>
                   );
                 })}
