@@ -7,6 +7,7 @@ Register Offside's shared read-only FPL and database tools for MCP transports.
 |---|---|---|---|---|
 | 1 | 2026-10-31 | Extracted the four MCP tools into a reusable server factory. | Keep stdio and hosted HTTP transports on one implementation of each tool. | Vercel MCP endpoint |
 | 2 | 2026-12-22 | Resolved the ranking gameweek from FPL's fixture calendar and returned it with the ranking. | The default ranking used the first stored prediction row, which was a finished gameweek labelled as the next one. | GW17 fix |
+| 3 | 2026-12-22 | Read the ranking gameweek from the fixture calendar table instead of calling FPL's API. | The FPL call intermittently returns 403 to the deployed functions, which left the default ranking empty. | GW17 fix |
 
 ## Results/Takeaways
 Call `createOffsideMcpServer()` to create an MCP server with the shared Offside tools.
@@ -14,30 +15,30 @@ Call `createOffsideMcpServer()` to create an MCP server with the shared Offside 
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { fetchPlayers, fetchPlayerMatchDetails, fetchPredictions, fetchFixtureDifficultyDetails, fetchFeatureImportance, fetchTrainingData, fetchBestElevenPage, fetchOracleBestElevenPage } from "../lib/db";
+import { fetchPlayers, fetchPlayerMatchDetails, fetchPredictions, fetchFixtureDifficultyDetails, fetchFeatureImportance, fetchTrainingData, fetchBestElevenPage, fetchOracleBestElevenPage, fetchNextGameweek } from "../lib/db";
 import type { PredictionRow } from "../lib/db";
-import { buildTeamRows, chooseGameweek, fetchFplJson, forecastForGameweek, nextUpcomingGameweek } from "../lib/fpl";
+import { buildTeamRows, chooseGameweek, fetchFplJson, forecastForGameweek } from "../lib/fpl";
 
 const mcpWebsiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
 
 type NextGameweek = { gameweek: number | null; source: string; note?: string };
 
 /**
- * The gameweek to rank or report on, read from FPL's fixture calendar. Stored prediction rows are
+ * The gameweek to rank or report on, read from the fixture calendar table. Stored prediction rows are
  * never used to decide it: on 2026-12-22 fpl.predictions still carried GW16, which had finished,
- * while FPL's next gameweek was GW17.
+ * while the next unplayed fixture was GW17. FPL's own API is not called here because it intermittently
+ * answers 403 to the deployed functions, which would leave the ranking empty.
  */
 async function resolveNextGameweek(): Promise<NextGameweek> {
   try {
-    const bootstrap = await fetchFplJson("bootstrap-static/");
-    const gameweek = nextUpcomingGameweek(bootstrap?.events ?? []);
+    const gameweek = await fetchNextGameweek();
     if (gameweek == null) {
-      return { gameweek: null, source: "fpl_fixture_calendar", note: "FPL's fixture calendar lists no unfinished gameweek (the season is complete)." };
+      return { gameweek: null, source: "fixture_calendar", note: "The fixture calendar holds no unplayed gameweek (the season is complete)." };
     }
-    return { gameweek, source: "fpl_fixture_calendar" };
+    return { gameweek, source: "fixture_calendar" };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { gameweek: null, source: "unavailable", note: `FPL's fixture calendar could not be read (${reason}), so the next gameweek is unknown and nothing is ranked on a guess.` };
+    return { gameweek: null, source: "unavailable", note: `The fixture calendar could not be read (${reason}), so the next gameweek is unknown and nothing is ranked on a guess.` };
   }
 }
 
@@ -124,7 +125,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
     "search_player_market",
     {
       title: "Search and rank player market",
-      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) ranks by that game's forecast, and when it is omitted the ranking uses the next gameweek in FPL's fixture calendar, which the payload returns as gameweek; if no forecast is stored for that gameweek the payload says so and ranks nothing rather than falling back to a finished gameweek; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
+      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) ranks by that game's forecast, and when it is omitted the ranking uses the next gameweek in the fixture calendar, which the payload returns as gameweek; if no forecast is stored for that gameweek the payload says so and ranks nothing rather than falling back to a finished gameweek; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
       annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
       inputSchema: {
         query: z.string().trim().max(100).optional().describe("Case-insensitive substring to match against player and team names."),
@@ -144,7 +145,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
       if (minProbGt5 != null) {
         throw new Error("minProbGt5 is unavailable: gw_predictions no longer carries prob_gt_5, so no probability of scoring more than 5 points is stored. Rank by predictedPoints instead, or derive the probability from pred_points.");
       }
-      // The gameweek ranked on comes from FPL's fixture calendar, never from whichever rows happen to be
+      // The gameweek ranked on comes from the fixture calendar, never from whichever rows happen to be
       // stored: on 2026-12-22 fpl.predictions still held GW16, which had finished, so reading the first
       // stored row ranked on a completed gameweek while the payload called it the next one.
       const nextGameweek = gameweek == null ? await resolveNextGameweek() : null;
@@ -184,7 +185,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         ? nextGameweek?.note ?? "No gameweek to rank on was available."
         : forecastStored
           ? gameweek == null
-            ? `gameweek ${targetGameweek} is the next gameweek in FPL's fixture calendar; predictedPoints is that gameweek's stored forecast.`
+            ? `gameweek ${targetGameweek} is the next gameweek in the fixture calendar; predictedPoints is that gameweek's stored forecast.`
             : undefined
           : `No stored forecast for gameweek ${targetGameweek} yet: fpl.predictions reaches gameweek ${latestStoredGameweek || "none"}. Nothing is ranked, because a finished gameweek's forecast is not a substitute for the next one.`;
       return { content: [{ type: "text", text: JSON.stringify({
