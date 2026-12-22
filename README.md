@@ -127,5 +127,5 @@ weeks from later predictions, create database tables, or add scheduled jobs.
 A missing or infeasible weekly pool is reported rather than padded with players
 without forecasts. Diagnostics load independently from weekly selections.
 
-Run policy tests with `npx tsx --test weekly-eleven.test.ts`, and run
+Run policy tests with `npx tsx --test weekly-eleven.test.ts next-gameweek.test.ts`, and run
 `npm run build` for TypeScript and production compilation checks.

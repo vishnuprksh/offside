@@ -6,6 +6,7 @@ Register Offside's shared read-only FPL and database tools for MCP transports.
 | # | date | details | reasoning | reference |
 |---|---|---|---|---|
 | 1 | 2026-10-31 | Extracted the four MCP tools into a reusable server factory. | Keep stdio and hosted HTTP transports on one implementation of each tool. | Vercel MCP endpoint |
+| 2 | 2026-12-22 | Resolved the ranking gameweek from FPL's fixture calendar and returned it with the ranking. | The default ranking used the first stored prediction row, which was a finished gameweek labelled as the next one. | GW17 fix |
 
 ## Results/Takeaways
 Call `createOffsideMcpServer()` to create an MCP server with the shared Offside tools.
@@ -14,9 +15,42 @@ Call `createOffsideMcpServer()` to create an MCP server with the shared Offside 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { fetchPlayers, fetchPlayerMatchDetails, fetchPredictions, fetchFixtureDifficultyDetails, fetchFeatureImportance, fetchTrainingData, fetchBestElevenPage, fetchOracleBestElevenPage } from "../lib/db";
-import { buildTeamRows, chooseGameweek, fetchFplJson } from "../lib/fpl";
+import type { PredictionRow } from "../lib/db";
+import { buildTeamRows, chooseGameweek, fetchFplJson, forecastForGameweek, nextUpcomingGameweek } from "../lib/fpl";
 
 const mcpWebsiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+
+type NextGameweek = { gameweek: number | null; source: string; note?: string };
+
+/**
+ * The gameweek to rank or report on, read from FPL's fixture calendar. Stored prediction rows are
+ * never used to decide it: on 2026-12-22 fpl.predictions still carried GW16, which had finished,
+ * while FPL's next gameweek was GW17.
+ */
+async function resolveNextGameweek(): Promise<NextGameweek> {
+  try {
+    const bootstrap = await fetchFplJson("bootstrap-static/");
+    const gameweek = nextUpcomingGameweek(bootstrap?.events ?? []);
+    if (gameweek == null) {
+      return { gameweek: null, source: "fpl_fixture_calendar", note: "FPL's fixture calendar lists no unfinished gameweek (the season is complete)." };
+    }
+    return { gameweek, source: "fpl_fixture_calendar" };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { gameweek: null, source: "unavailable", note: `FPL's fixture calendar could not be read (${reason}), so the next gameweek is unknown and nothing is ranked on a guess.` };
+  }
+}
+
+/** Point a stored prediction's next_gw fields at the calendar's next gameweek instead of its first stored row. */
+function withCalendarNextGameweek(prediction: PredictionRow | null, gameweek: number | null): PredictionRow | null {
+  if (!prediction) return null;
+  const forecast = forecastForGameweek(prediction.gw_predictions, gameweek);
+  return {
+    ...prediction,
+    next_gw: forecast && gameweek != null ? gameweek : null,
+    next_gw_points: forecast?.pred_points ?? null,
+  };
+}
 
 export function createOffsideMcpServer() {
   const server = new McpServer({
@@ -90,7 +124,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
     "search_player_market",
     {
       title: "Search and rank player market",
-      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) ranks by that game's forecast, and when it is omitted the ranking uses the next upcoming gameweek's forecast; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
+      description: "Search available or doubtful players and rank matching results by predicted points. Optional query is a case-insensitive substring of player or team name; gameweek (positive integer) ranks by that game's forecast, and when it is omitted the ranking uses the next gameweek in FPL's fixture calendar, which the payload returns as gameweek; if no forecast is stored for that gameweek the payload says so and ranks nothing rather than falling back to a finished gameweek; position is GKP, DEF, MID, or FWD; maxPrice is the maximum player price; minProbGt5 is a 0–1 probability threshold and requires gameweek; limit is 1–30 (default 10). Results without a prediction are omitted. Prices use the FPL price units returned by the database.",
       annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
       inputSchema: {
         query: z.string().trim().max(100).optional().describe("Case-insensitive substring to match against player and team names."),
@@ -110,6 +144,11 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
       if (minProbGt5 != null) {
         throw new Error("minProbGt5 is unavailable: gw_predictions no longer carries prob_gt_5, so no probability of scoring more than 5 points is stored. Rank by predictedPoints instead, or derive the probability from pred_points.");
       }
+      // The gameweek ranked on comes from FPL's fixture calendar, never from whichever rows happen to be
+      // stored: on 2026-12-22 fpl.predictions still held GW16, which had finished, so reading the first
+      // stored row ranked on a completed gameweek while the payload called it the next one.
+      const nextGameweek = gameweek == null ? await resolveNextGameweek() : null;
+      const targetGameweek = gameweek ?? nextGameweek?.gameweek ?? null;
       const [players, predictions] = await Promise.all([fetchPlayers(), fetchPredictions()]);
       const predictionById = new Map(predictions.map((prediction) => [prediction.player_id, prediction]));
       const normalizedQuery = query?.toLocaleLowerCase();
@@ -119,12 +158,12 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         .filter((player) => !normalizedQuery || `${player.web_name} ${player.first_name} ${player.second_name} ${player.team_name}`.toLocaleLowerCase().includes(normalizedQuery))
         .map((player) => {
           const prediction = predictionById.get(player.player_id) ?? null;
-          const forecast = gameweek == null ? null : prediction?.gw_predictions.find((item) => item.gw === gameweek) ?? null;
+          const forecast = forecastForGameweek(prediction?.gw_predictions, targetGameweek);
           return {
             player,
-            prediction,
+            prediction: withCalendarNextGameweek(prediction, targetGameweek),
             forecast,
-            predictedPoints: gameweek == null ? prediction?.next_gw_points ?? null : forecast?.pred_points ?? null,
+            predictedPoints: forecast?.pred_points ?? null,
             probabilityGt5: forecast?.prob_gt_5 ?? null,
           };
         })
@@ -132,12 +171,29 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         .filter((candidate) => minProbGt5 == null || (candidate.probabilityGt5 != null && candidate.probabilityGt5 >= minProbGt5))
         .sort((a, b) => (b.predictedPoints ?? -1) - (a.predictedPoints ?? -1))
         .slice(0, limit);
-      // avg_pred_points left fpl.predictions on 2026-12-18. Without a gameweek the ranking uses the next
-      // upcoming gameweek's forecast, which is a stored number, not an average computed here.
-      const note = gameweek == null
-        ? "predictedPoints is the next upcoming gameweek's forecast (the average over the first three gameweeks was removed from the database on 2026-12-18). gwPredictions on each candidate carries every upcoming gameweek, so any average can be derived from it."
-        : undefined;
-      return { content: [{ type: "text", text: JSON.stringify({ gameweek: gameweek ?? null, ranking: gameweek == null ? "next_gameweek_predicted_points" : "gameweek_predicted_points", ...(note ? { note } : {}), candidates: results }) }] };
+      // avg_pred_points left fpl.predictions on 2026-12-18, so the default ranking reads a stored gameweek
+      // forecast rather than an average computed here. Which gameweek that is now comes from the calendar.
+      const latestStoredGameweek = predictions.reduce(
+        (latest, prediction) => prediction.gw_predictions.reduce((inner, forecast) => Math.max(inner, forecast.gw), latest),
+        0
+      );
+      const forecastStored = targetGameweek != null && predictions.some(
+        (prediction) => forecastForGameweek(prediction.gw_predictions, targetGameweek)?.pred_points != null
+      );
+      const note = targetGameweek == null
+        ? nextGameweek?.note ?? "No gameweek to rank on was available."
+        : forecastStored
+          ? gameweek == null
+            ? `gameweek ${targetGameweek} is the next gameweek in FPL's fixture calendar; predictedPoints is that gameweek's stored forecast.`
+            : undefined
+          : `No stored forecast for gameweek ${targetGameweek} yet: fpl.predictions reaches gameweek ${latestStoredGameweek || "none"}. Nothing is ranked, because a finished gameweek's forecast is not a substitute for the next one.`;
+      return { content: [{ type: "text", text: JSON.stringify({
+        gameweek: targetGameweek,
+        gameweekSource: gameweek == null ? nextGameweek?.source ?? "unavailable" : "request",
+        ranking: gameweek == null ? "next_gameweek_predicted_points" : "gameweek_predicted_points",
+        ...(note ? { note } : {}),
+        candidates: results,
+      }) }] };
     }
   );
 
@@ -154,6 +210,7 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
     },
     async ({ playerId, query }) => {
       if (playerId == null && !query) throw new Error("Provide playerId or query.");
+      const nextGameweek = await resolveNextGameweek();
       const [players, predictions] = await Promise.all([fetchPlayers(), fetchPredictions()]);
       const normalizedQuery = query?.toLocaleLowerCase();
       const predictionById = new Map(predictions.map((prediction) => [prediction.player_id, prediction]));
@@ -161,8 +218,13 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
         .filter((player) => playerId == null || player.player_id === playerId)
         .filter((player) => !normalizedQuery || `${player.web_name} ${player.first_name} ${player.second_name} ${player.team_name}`.toLocaleLowerCase().includes(normalizedQuery))
         .slice(0, 10)
-        .map((player) => ({ ...player, prediction: predictionById.get(player.player_id) ?? null }));
-      return { content: [{ type: "text", text: JSON.stringify({ players: results }) }] };
+        .map((player) => ({ ...player, prediction: withCalendarNextGameweek(predictionById.get(player.player_id) ?? null, nextGameweek.gameweek) }));
+      return { content: [{ type: "text", text: JSON.stringify({
+        nextGameweek: nextGameweek.gameweek,
+        nextGameweekSource: nextGameweek.source,
+        ...(nextGameweek.note ? { note: nextGameweek.note } : {}),
+        players: results,
+      }) }] };
     }
   );
 
@@ -177,14 +239,22 @@ When recommending a move, explain the relevant evidence, assumptions, trade-offs
     async ({ playerIds }) => {
       const uniquePlayerIds = [...new Set(playerIds)];
       if (uniquePlayerIds.length < 2) throw new Error("Provide at least two distinct player IDs.");
+      const nextGameweek = await resolveNextGameweek();
       const [players, predictions] = await Promise.all([fetchPlayers(), fetchPredictions()]);
       const playerById = new Map(players.map((player) => [player.player_id, player]));
       const predictionById = new Map(predictions.map((prediction) => [prediction.player_id, prediction]));
       const results = uniquePlayerIds.map((playerId) => {
         const player = playerById.get(playerId);
-        return player ? { ...player, prediction: predictionById.get(playerId) ?? null } : { playerId, error: "Player not found" };
+        return player
+          ? { ...player, prediction: withCalendarNextGameweek(predictionById.get(playerId) ?? null, nextGameweek.gameweek) }
+          : { playerId, error: "Player not found" };
       });
-      return { content: [{ type: "text", text: JSON.stringify({ players: results }) }] };
+      return { content: [{ type: "text", text: JSON.stringify({
+        nextGameweek: nextGameweek.gameweek,
+        nextGameweekSource: nextGameweek.source,
+        ...(nextGameweek.note ? { note: nextGameweek.note } : {}),
+        players: results,
+      }) }] };
     }
   );
 
