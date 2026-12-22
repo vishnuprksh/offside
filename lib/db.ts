@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { forecastForGameweek } from "./fpl";
 
 /*
 ## Objective
@@ -9,6 +10,7 @@ Define shared database row types consumed by the app.
 |---|------------|---------|-----------|-----------|
 | 1 | 2026-10-09 | Added unofficial injury status and type to prediction rows. | Preserve the new database fields in the shared data path. | User request |
 | 2 | 2026-10-09 | Added optional official event net transfers to player rows. | Type the value added by the existing /api/data bootstrap enrichment. | User request |
+| 3 | 2026-12-22 | Took each player's next gameweek from the fixture calendar table instead of the first stored prediction row. | The first stored row was a finished gameweek, so Next GW showed that gameweek's forecast as the next one. | Next GW fix |
 
 ## Results/Takeaways
 PlayerRow types database player fields; official API enrichments are optional until returned by /api/data.
@@ -344,35 +346,63 @@ export async function fetchResiduals(): Promise<ResidualRow[]> {
   return rows;
 }
 
-export async function fetchPredictions(): Promise<PredictionRow[]> {
+/**
+ * The next gameweek in the fixture calendar: the earliest fixture that has not kicked off yet, from
+ * fpl.fixture_difficulties in the latest season. Kickoff times are used rather than the finished flag
+ * because the flag only moves when the pipeline next syncs, while a kickoff time is fixed. Returns
+ * null when the calendar holds no unplayed fixture.
+ */
+export async function fetchNextGameweek(): Promise<number | null> {
   const { rows } = await getPool().query(
-    "SELECT player_id, player_name, position, price, team_name, gw_predictions, unofficial_injury_status, unofficial_injury_type FROM fpl.predictions"
+    `SELECT min(fd.event) AS next_event
+       FROM fpl.fixture_difficulties fd
+      WHERE fd.season = (SELECT max(season) FROM fpl.fixture_difficulties)
+        AND fd.event IS NOT NULL
+        AND fd.kickoff_time IS NOT NULL
+        AND fd.kickoff_time > (now() at time zone 'utc')`
   );
-  // fpl.predictions dropped avg_pred_points on 2026-12-18 (main_03 sync, 9 columns): every upcoming
-  // gameweek is in gw_predictions, so the next gameweek's forecast is read from there rather than
-  // averaged server-side. Nothing is invented when a player has no upcoming fixture.
-  return rows.map((r) => {
-    const gw_predictions: GwPrediction[] = (typeof r.gw_predictions === "string" ? JSON.parse(r.gw_predictions) : r.gw_predictions).map(
-      (forecast: { gw: number; prob_gt_5?: unknown; pred_points?: unknown }) => ({
-        gw: Number(forecast.gw),
-        prob_gt_5: typeof forecast.prob_gt_5 === "number" && Number.isFinite(forecast.prob_gt_5) ? forecast.prob_gt_5 : null,
-        pred_points: typeof forecast.pred_points === "number" && Number.isFinite(forecast.pred_points) ? forecast.pred_points : null,
-      })
-    );
-    const next = gw_predictions.length ? [...gw_predictions].sort((a, b) => a.gw - b.gw)[0] : null;
-    return {
-      player_id: Number(r.player_id),
-      player_name: r.player_name,
-      position: r.position,
-      price: Number(r.price),
-      team_name: r.team_name,
-      gw_predictions,
-      next_gw: next ? next.gw : null,
-      next_gw_points: next ? next.pred_points : null,
-      unofficial_injury_status: r.unofficial_injury_status == null ? null : String(r.unofficial_injury_status),
-      unofficial_injury_type: r.unofficial_injury_type == null ? null : String(r.unofficial_injury_type),
-    };
-  });
+  const value = rows[0]?.next_event;
+  return value == null ? null : Number(value);
+}
+
+/**
+ * Map one fpl.predictions row. next_gw points at the gameweek the fixture calendar calls next, and
+ * is null when that gameweek has no stored forecast; it is never the first stored row, which is
+ * whichever gameweek the sync last wrote and can already have finished.
+ */
+export function buildPredictionRow(row: Record<string, any>, nextGameweek: number | null): PredictionRow {
+  const gw_predictions: GwPrediction[] = (typeof row.gw_predictions === "string" ? JSON.parse(row.gw_predictions) : row.gw_predictions).map(
+    (forecast: { gw: number; prob_gt_5?: unknown; pred_points?: unknown }) => ({
+      gw: Number(forecast.gw),
+      prob_gt_5: typeof forecast.prob_gt_5 === "number" && Number.isFinite(forecast.prob_gt_5) ? forecast.prob_gt_5 : null,
+      pred_points: typeof forecast.pred_points === "number" && Number.isFinite(forecast.pred_points) ? forecast.pred_points : null,
+    })
+  );
+  const next = forecastForGameweek(gw_predictions, nextGameweek);
+  return {
+    player_id: Number(row.player_id),
+    player_name: row.player_name,
+    position: row.position,
+    price: Number(row.price),
+    team_name: row.team_name,
+    gw_predictions,
+    next_gw: next && nextGameweek != null ? nextGameweek : null,
+    next_gw_points: next?.pred_points ?? null,
+    unofficial_injury_status: row.unofficial_injury_status == null ? null : String(row.unofficial_injury_status),
+    unofficial_injury_type: row.unofficial_injury_type == null ? null : String(row.unofficial_injury_type),
+  };
+}
+
+export async function fetchPredictions(): Promise<PredictionRow[]> {
+  // avg_pred_points left fpl.predictions on 2026-12-18 (main_03 sync, 9 columns), so the next
+  // gameweek's forecast is read from gw_predictions rather than averaged server-side. Which gameweek
+  // that is comes from the fixture calendar: on 2026-12-22 the table's first row was GW16, which had
+  // finished, while the next unplayed fixture was GW17.
+  const [{ rows }, nextGameweek] = await Promise.all([
+    getPool().query("SELECT player_id, player_name, position, price, team_name, gw_predictions, unofficial_injury_status, unofficial_injury_type FROM fpl.predictions"),
+    fetchNextGameweek(),
+  ]);
+  return rows.map((row) => buildPredictionRow(row, nextGameweek));
 }
 
 export async function fetchPlayers(): Promise<PlayerRow[]> {
