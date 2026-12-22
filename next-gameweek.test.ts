@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { forecastForGameweek, nextUpcomingGameweek } from "./lib/fpl";
+import { buildPredictionRow, fetchNextGameweek } from "./lib/db";
 
 // Shaped like FPL's bootstrap-static events on 2026-12-22: GW16 finished on 19-21 December and
 // GW17 was the next gameweek, with a 26 December deadline.
@@ -55,4 +56,46 @@ test("falls back to the gameweek in progress, then to the first unfinished one",
 test("returns null once every gameweek has finished, and for an empty calendar", () => {
   assert.equal(nextUpcomingGameweek(calendar().map((event) => ({ ...event, finished: true, is_next: false }))), null);
   assert.equal(nextUpcomingGameweek([]), null);
+});
+
+// The shared data path behind the Players page "Next GW" column, the home page and suggestions.
+const wirtzRow = {
+  player_id: 1,
+  player_name: "Wirtz",
+  position: "MID",
+  price: 12.5,
+  team_name: "Liverpool",
+  gw_predictions: JSON.stringify(storedForecasts),
+  unofficial_injury_status: null,
+  unofficial_injury_type: null,
+};
+
+test("a player's next_gw follows the calendar, not the first stored prediction row", () => {
+  const nextGameweek = nextUpcomingGameweek(calendar());
+  const row = buildPredictionRow(wirtzRow, nextGameweek);
+  assert.equal(row.next_gw, 17);
+  assert.equal(row.next_gw_points, 9.33);
+});
+
+test("next_gw is null, not the finished gameweek, when the calendar's gameweek has no stored forecast", () => {
+  const lagging = { ...wirtzRow, gw_predictions: JSON.stringify([{ gw: 15, pred_points: 7.1 }, { gw: 16, pred_points: 9.85 }]) };
+  const row = buildPredictionRow(lagging, nextUpcomingGameweek(calendar()));
+  assert.equal(row.next_gw, null);
+  assert.equal(row.next_gw_points, null);
+});
+
+test("next_gw is null when the calendar cannot be read", () => {
+  const row = buildPredictionRow(wirtzRow, null);
+  assert.equal(row.next_gw, null);
+  assert.equal(row.next_gw_points, null);
+});
+
+test("the fixture calendar's next gameweek is the earliest fixture that has not kicked off", async () => {
+  (globalThis as any)._fplPool = { query: async () => ({ rows: [{ next_event: "17" }] }) };
+  assert.equal(await fetchNextGameweek(), 17);
+});
+
+test("no unplayed fixture means no next gameweek, not zero", async () => {
+  (globalThis as any)._fplPool = { query: async () => ({ rows: [{ next_event: null }] }) };
+  assert.equal(await fetchNextGameweek(), null);
 });
