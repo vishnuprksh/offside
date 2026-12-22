@@ -15,6 +15,35 @@ export async function fetchFplJson(endpoint: string): Promise<any> {
   return res.json();
 }
 
+/**
+ * The gameweek a reader should act on next, taken from FPL's own fixture calendar (the
+ * `events` array in bootstrap-static) rather than from whichever prediction rows happen to be
+ * stored. A finished gameweek is never returned while an unfinished one exists.
+ */
+export function nextUpcomingGameweek(events: any[]): number | null {
+  if (!Array.isArray(events) || events.length === 0) return null;
+  const ordered = [...events].sort((a, b) => Number(a.id) - Number(b.id));
+  const flaggedNext = ordered.find((event) => event.is_next);
+  if (flaggedNext) return Number(flaggedNext.id);
+  const inProgress = ordered.find((event) => event.is_current);
+  if (inProgress) return Number(inProgress.id);
+  const firstUnfinished = ordered.find((event) => !event.finished);
+  return firstUnfinished ? Number(firstUnfinished.id) : null;
+}
+
+/**
+ * One player's stored forecast for one gameweek, or null when that gameweek is not stored.
+ * It never falls back to another gameweek: a finished gameweek's forecast is not a stand-in
+ * for a missing next one.
+ */
+export function forecastForGameweek<T extends { gw: number }>(
+  gwPredictions: T[] | null | undefined,
+  gw: number | null
+): T | null {
+  if (gw == null || !Array.isArray(gwPredictions)) return null;
+  return gwPredictions.find((forecast) => Number(forecast.gw) === gw) ?? null;
+}
+
 export function chooseGameweek(events: any[], requested: string | null): number {
   const validIds = new Set(events.map((e) => e.id));
   if (requested && requested.trim()) {
