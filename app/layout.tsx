@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import SiteHeader from "@/components/SiteHeader";
 
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <a href="/terms" className="hover:text-[var(--accent)]">Terms</a>
           </nav>
         </footer>
+        <Analytics />
       </body>
     </html>
   );
