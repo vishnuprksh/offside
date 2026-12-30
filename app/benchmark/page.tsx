@@ -8,7 +8,7 @@ type Payload = { source: { url: string; fetched_at: string; live: boolean }; gam
 
 /*
 ## Objective
-Show how Offside's weekly Best 11 compares with the prediction sources benchmarked by FPL Bench.
+Show how Offside's weekly Best 15 compares with the prediction sources benchmarked by FPL Bench.
 
 ## Changelog
 | # | date | details | reasoning | reference |
@@ -31,7 +31,7 @@ export default function BenchmarkPage() {
     <header className="relative mb-7 overflow-hidden rounded-3xl border border-[var(--border)] bg-gradient-to-br from-[#172b22] via-[#10233a] to-[#0b1425] p-6 shadow-2xl sm:p-9">
       <p className="mb-2 text-xs font-bold uppercase tracking-[0.24em] text-[var(--accent)]">Model room</p>
       <h1 className="text-4xl font-black tracking-tight sm:text-6xl">Bench<span className="text-[var(--accent)]">mark</span></h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)] sm:text-base">How Offside&apos;s weekly Best 11 compares with the FPL prediction sources tracked by FPL Bench: the points each source&apos;s squad scored, and how far its player predictions were from reality.</p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)] sm:text-base">How Offside&apos;s weekly Best 15 compares with the FPL prediction sources tracked by FPL Bench: the points each source&apos;s squad scored, and how far its player predictions were from reality.</p>
     </header>
     {!data && !error && <div className="card p-8 text-center text-[var(--muted)]">Loading benchmark...</div>}
     {error && <div className="card p-8 text-center text-rose-300">{error}</div>}
@@ -53,7 +53,7 @@ export default function BenchmarkPage() {
         </tbody></table></div>
         {data.offside_error_gameweeks.length === 0 && <p className="border-t border-[var(--border)] p-4 text-xs text-[var(--muted)]">Offside is not in this table yet: it only keeps player predictions for the current gameweek, so its error appears once that gameweek finishes.</p>}
       </section>
-      <p className="mb-8 text-xs leading-5 text-[var(--muted)]">Other sources&apos; results come from <a className="text-[var(--accent)] hover:underline" href={data.source.url}>FPL Bench</a> (updated {new Date(data.source.fetched_at).toLocaleDateString()}{data.source.live ? "" : ", saved copy"}). Offside points are the saved weekly Best 11 (starting XI plus captain doubled, no auto-substitutions), so the comparison is close but not identical to FPL Bench&apos;s scoring.</p>
+      <p className="mb-8 text-xs leading-5 text-[var(--muted)]">Other sources&apos; results come from <a className="text-[var(--accent)] hover:underline" href={data.source.url}>FPL Bench</a> (updated {new Date(data.source.fetched_at).toLocaleDateString()}{data.source.live ? "" : ", saved copy"}). Offside points are the saved weekly Best 15 (starting XI plus captain doubled, no auto-substitutions), so the comparison is close but not identical to FPL Bench&apos;s scoring.</p>
     </>}
   </main>;
 }

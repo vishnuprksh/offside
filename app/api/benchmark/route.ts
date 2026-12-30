@@ -4,7 +4,7 @@ import { loadFplBench, FPLBENCH_URL } from "@/lib/fplbench";
 
 /*
 ## Objective
-Serve one payload that compares Offside's weekly Best 11 against the sources tracked by FPL Bench.
+Serve one payload that compares Offside's weekly Best 15 against the sources tracked by FPL Bench.
 
 ## Changelog
 | # | date | details | reasoning | reference |
@@ -12,7 +12,7 @@ Serve one payload that compares Offside's weekly Best 11 against the sources tra
 | 1 | 2026-12-02 | Created /api/benchmark. | Web page and Android app read the same comparison. | Benchmark page |
 
 ## Results/Takeaways
-Points: Offside's saved weekly Best 11 actual totals (XI + captain doubled) next to FPL Bench's
+Points: Offside's saved weekly Best 15 actual totals (XI + captain doubled) next to FPL Bench's
 "Free Hit squad" points. Only gameweeks completed by Offside AND scored by FPL Bench are compared.
 Error (RMSE): Offside has per-player predictions only for the current gameweek, so its RMSE appears
 once that gameweek finishes (players owned by 1%+ of managers, like FPL Bench).
