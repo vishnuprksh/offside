@@ -105,7 +105,7 @@ vercel --prod
 Transfer suggestion logic lives in `lib/suggestions.ts` (port of the notebook's algorithm).
 
 
-## Offside11 weekly selections
+## Best15 weekly selections
 
 `/dream15` loads `/api/best-eleven` without caching. The endpoint keeps saved
 `fpl.best_eleven` rows for the latest fixture season and computes missing,
