@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { forecastForGameweek } from "./fpl";
+import { averagePredictedPoints, forecastWindow, type ForecastWindowEntry } from "./forecast";
 
 /*
 ## Objective
@@ -11,6 +12,7 @@ Define shared database row types consumed by the app.
 | 1 | 2026-10-09 | Added unofficial injury status and type to prediction rows. | Preserve the new database fields in the shared data path. | User request |
 | 2 | 2026-10-09 | Added optional official event net transfers to player rows. | Type the value added by the existing /api/data bootstrap enrichment. | User request |
 | 3 | 2026-12-22 | Took each player's next gameweek from the fixture calendar table instead of the first stored prediction row. | The first stored row was a finished gameweek, so Next GW showed that gameweek's forecast as the next one. | Next GW fix |
+| 4 | 2026-12-31 | Added the next three gameweeks' forecasts and their average to every prediction row. | The market read one gameweek only; the user asked for the next three gameweeks and the average of their predictions. | Next 3 GW average |
 
 ## Results/Takeaways
 PlayerRow types database player fields; official API enrichments are optional until returned by /api/data.
@@ -67,6 +69,10 @@ export type PredictionRow = {
   gw_predictions: GwPrediction[];
   next_gw: number | null;
   next_gw_points: number | null;
+  /** The next gameweeks' forecasts, ascending from the calendar's next gameweek. */
+  next3: ForecastWindowEntry[];
+  /** Mean of the forecast scores in next3; null when none of them carries a forecast. */
+  next3_avg_points: number | null;
   unofficial_injury_status: string | null;
   unofficial_injury_type: string | null;
 };
@@ -379,6 +385,7 @@ export function buildPredictionRow(row: Record<string, any>, nextGameweek: numbe
     })
   );
   const next = forecastForGameweek(gw_predictions, nextGameweek);
+  const next3 = forecastWindow(gw_predictions, nextGameweek);
   return {
     player_id: Number(row.player_id),
     player_name: row.player_name,
@@ -388,6 +395,8 @@ export function buildPredictionRow(row: Record<string, any>, nextGameweek: numbe
     gw_predictions,
     next_gw: next && nextGameweek != null ? nextGameweek : null,
     next_gw_points: next?.pred_points ?? null,
+    next3,
+    next3_avg_points: averagePredictedPoints(next3),
     unofficial_injury_status: row.unofficial_injury_status == null ? null : String(row.unofficial_injury_status),
     unofficial_injury_type: row.unofficial_injury_type == null ? null : String(row.unofficial_injury_type),
   };
