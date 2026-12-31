@@ -13,12 +13,13 @@ Show official gameweek net transfers alongside player performance and prediction
 | 1 | 2026-10-09 | Added unofficial injury status and type to the player table. | Make scraped player availability information visible in the market view. | User request |
 | 2 | 2026-10-09 | Added sortable gameweek net transfers column. | Make official FPL transfer momentum visible in the player market. | User request |
 | 3 | 2026-12-04 | Replaced win chance with predicted points on upcoming fixtures in the player history popup. | Show the model's future scores for each player instead of team win probability. | User request |
+| 4 | 2026-12-31 | Ranked the market on the next three gameweeks' average forecast instead of the next gameweek alone, and showed the three gameweeks beside it. | One gameweek's forecast is a thin basis for picking a player; the user asked for the next three gameweeks and their average. | Next 3 GW average |
 
 ## Results/Takeaways
 The existing /api/data response supplies net event transfers without another data request.
 */
 
-type SortKey = "web_name" | "total_points" | "form" | "price" | "net_transfers_event" | "next_gw_points";
+type SortKey = "web_name" | "total_points" | "form" | "price" | "net_transfers_event" | "next3_avg_points";
 
 type MatchRow = {
   fixture_id: number;
@@ -137,7 +138,7 @@ function PlayerHistoryModal({ player, prediction, onClose }: { player: PlayerRow
         {!history && !loadError && <p className="py-10 text-center text-sm text-[var(--muted)]">Loading historic data…</p>}
         {history && <div className="grid gap-5 lg:grid-cols-2">
           <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold">Last 4 matches</h3><span className="text-xs text-[var(--muted)]">points scored</span></div><FixtureCards rows={history.last4} teamName={player.team_name} /></section>
-          <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold">Next 4 fixtures</h3><span className="text-xs text-[var(--muted)]">predicted points</span></div><FixtureCards rows={history.next4} upcoming teamName={player.team_name} forecastByGw={forecastByGw} /></section>
+          <section className="h-[65vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0d1526]/70 p-3 sm:p-4"><div className="mb-3 flex items-start justify-between"><h3 className="font-bold">Next 4 fixtures</h3><div className="text-right"><span className="text-xs text-[var(--muted)]">predicted points</span>{prediction?.next3_avg_points != null && <div className="text-[11px] font-semibold text-[var(--accent)]">3-GW avg {prediction.next3_avg_points.toFixed(2)}</div>}</div></div><FixtureCards rows={history.next4} upcoming teamName={player.team_name} forecastByGw={forecastByGw} /></section>
         </div>}
       </section>
     </div>
@@ -172,6 +173,12 @@ export default function PlayersPage() {
     [predictions]
   );
 
+  // Every player is scored on the same gameweeks, so the first row names the window for the footnote.
+  const forecastWindowLabel = useMemo(() => {
+    const window = predictions[0]?.next3 ?? [];
+    return window.length ? window.map((forecast) => `GW${forecast.gw}`).join(", ") : null;
+  }, [predictions]);
+
   const visiblePlayers = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return players
@@ -184,10 +191,10 @@ export default function PlayersPage() {
         return matchesPosition && matchesQuery;
       })
       .sort((a, b) => {
-        const aPrediction = predictionById.get(a.player_id)?.next_gw_points ?? -1;
-        const bPrediction = predictionById.get(b.player_id)?.next_gw_points ?? -1;
-        const aValue = sortKey === "next_gw_points" ? aPrediction : a[sortKey];
-        const bValue = sortKey === "next_gw_points" ? bPrediction : b[sortKey];
+        const aPrediction = predictionById.get(a.player_id)?.next3_avg_points ?? -1;
+        const bPrediction = predictionById.get(b.player_id)?.next3_avg_points ?? -1;
+        const aValue = sortKey === "next3_avg_points" ? aPrediction : a[sortKey];
+        const bValue = sortKey === "next3_avg_points" ? bPrediction : b[sortKey];
         const comparison = typeof aValue === "string" && typeof bValue === "string"
           ? aValue.localeCompare(bValue)
           : Number(aValue) - Number(bValue);
@@ -259,7 +266,7 @@ export default function PlayersPage() {
                   <th><button onClick={() => changeSort("form")} className="hover:text-[var(--accent)]">Form</button></th>
                   <th>PPG</th><th>Own %</th>
                   <th><button onClick={() => changeSort("net_transfers_event")} className="hover:text-[var(--accent)]">Net transfers (GW)</button></th>
-                  <th><button onClick={() => changeSort("next_gw_points")} className="hover:text-[var(--accent)]">Next GW</button></th>
+                  <th title="Average of the model's forecast score for the next three gameweeks. A ranking score, not expected FPL points."><button onClick={() => changeSort("next3_avg_points")} className="hover:text-[var(--accent)]">Next 3 GW</button></th>
                 </tr>
               </thead>
               <tbody>
@@ -313,13 +320,29 @@ export default function PlayersPage() {
                       <td className={player.net_transfers_event == null ? "text-[var(--muted)]" : player.net_transfers_event > 0 ? "text-emerald-400" : player.net_transfers_event < 0 ? "text-rose-400" : "text-[var(--muted)]"}>
                         {player.net_transfers_event == null ? "—" : player.net_transfers_event.toLocaleString()}
                       </td>
-                      <td className="font-semibold text-[var(--accent)]">{prediction?.next_gw_points != null ? prediction.next_gw_points.toFixed(2) : "N/A"}</td>
+                      <td>
+                        <div className="font-semibold text-[var(--accent)]">{prediction?.next3_avg_points != null ? prediction.next3_avg_points.toFixed(2) : "N/A"}</div>
+                        {prediction?.next3?.length ? (
+                          <div className="mt-1 flex gap-2 text-[10px] font-medium leading-none text-[var(--muted)]">
+                            {prediction.next3.map((forecast) => (
+                              <span key={forecast.gw} title={`GW${forecast.gw} forecast score`}>
+                                {forecast.gw}
+                                <span className="ml-1 text-[var(--text)]">{forecast.pred_points == null ? "—" : forecast.pred_points.toFixed(2)}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
+            <strong className="text-[var(--text)]">Next 3 GW</strong> is the average of the model forecast score for {forecastWindowLabel ?? "the next three gameweeks"}.
+            It is a ranking score, not expected FPL points: use it to order players, not as points you expect over three gameweeks.
+          </p>
         </section>
       )}
 
